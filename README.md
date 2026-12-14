@@ -1,132 +1,128 @@
 # FastRank: Fast Tensor Rank Approximation Based on Spectral Energy
 
-Accompanying code for AISTATS25 submission, please do not redistribute.
+**Konstantinos Bougiatiotis and Georgios Paliouras · AISTATS 2026**
 
+[Paper (PMLR)](https://proceedings.mlr.press/v300/bougiatiotis26a.html) · [Poster](https://virtual.aistats.org/media/PosterPDFs/AISTATS%202026/13680.png) · [Citation](#citation)
 
-## Details
-We provide the core code of FastRank (and the used FRAPPE code), alongside the scripts needed for reproducing the FastRank results of the main paper.
-Specifically:
+FastRank estimates the canonical rank of a low-rank tensor without computing a CP decomposition. It sum-reduces the tensor to a matrix, computes its singular values, and uses cumulative spectral energy (CSE) to select a rank. This enables **1000× speedup** over competing methods, with improved estimation accuracy in synthetic and real-world data.
 
-1) **fastrank.py**: contains the core implementation of FastRank.
-2) **frappe.py**: contains the re-implementation of FRAPPE.
-3) **utils.py**: helper functions for synthetic tensor generation, data loading etc.
-4) **run_fastrank_X.py**: standalone scripts to re-produce the results of FastRank on the X scenario.
-5) **requirements.txt**: required modules for python (For the core FastRank essentially only torch is required).
+![FastRank pipeline: sum-reduce an N-dimensional tensor to a matrix, compute its singular values with SVD, threshold the cumulative spectral energy at its elbow, and extract a tensor rank estimate.](assets/fastrank-pipeline.png)
 
-Moreover, in fastrank.py, frappe.py, utils.py there is an example in the end of the script showcasing the general functionality of each module.
+## Quick start
 
-## Experimental Data
+Clone the repository and install PyTorch; the core algorithm requires no other dependencies:
 
-The experimental data used for reproducibility can be downloaded [from this anonymous link](https://figshare.com/s/94467837aa36c16d88e0).
-Specifically, in the link you will find a folder containing:
-
-1) The 300 synthetic tensors without noise, as described in the Synthetic Tensors without noise section.
-
-2) The 300 synthetic tensors with noise, as described inin the Synthetic Tensors with noise section.
-
-3) The 4 known-rank datasets, amino, dorrit, sugar and tongue, as described in Section 5.2. These datasets can also be found in this [link](https://ucphchemometrics.com/datasets/). Here they've been gathered for efficiency.
-
-
-The knowledge-graph data can be read directly online from [CoDeX](https://github.com/tsafavi/codex/tree/master) as seen in [the related script](./run_fastrank_codex_s.py).
-
-
-## Reproducing the results
-
-### Requirements
-
-0) Python version used: Python 3.9.18
-
-1) First install the needed requirements through:
-
-```cmd
-pip install -r requirements.txt
+```bash
+git clone https://github.com/kbogas/FastRank.git
+cd FastRank
+python -m pip install torch
 ```
 
+Run this example from the repository root:
 
-2) Then download the data from the link above and place them in this folder and unzip them here (with something like ```unzip 28937726.zip```)
+```python
+import torch
+from fastrank import fastrank_estimate
 
-### Running the experiments
+# Construct a noiseless 100 × 50 × 10 tensor with CP rank 3.
+torch.manual_seed(42)
+a, b, c = (torch.rand(n, 3) for n in (100, 50, 10))
+tensor = torch.einsum("ir,jr,kr->ijk", a, b, c)
 
-Simply run the corresponding python script to re-produce the results of the best FastRank model, as presented in the paper.
-By default, we have removed FRAPPE for the list of models to be run for speed.
+rank = fastrank_estimate(tensor, t=1.0)
+print(rank)  # 3
 
-For the results on synthetic tensors without noise (Section Synthetic Tensors no-noise):
-
-```cmd
-python run_fastrank_synthetic_no_noise.py
-
-100%|████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 300/300 [00:00<00:00, 343.05it/s]
-fastrank
-
-MAE: 0.0000 ± 0.0000
-Time: 0.0004 ± 0.0002
-
-
-fastrank_middle
-
-MAE: 9.8867 ± 13.1401
-Time: 0.0000 ± 0.0000
-
-
+# For noisy or real-world data, start with the default threshold.
+rank = fastrank_estimate(tensor, t=0.95)
 ```
 
-For the results on synthetic tensors with noise (Section Synthethic Tensors noise):
+### Choosing a threshold
 
-```cmd
-python run_fastrank_synthetic_noise.py
+- **Noiseless data:** use `t=1.0`, which computes the numerical matrix rank after sum-reduction.
+- **Real-world data:** start with `t=0.95` (the default).
+- **Low-noise synthetic data:** the paper uses `t=0.9999`.
 
-100%|████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 300/300 [00:00<00:00, 310.71it/s]
-fastrank
+The threshold is a fraction, not a percentage. Its best value depends on the data and noise level; inspecting the CSE curve can help identify a suitable elbow.
 
-MAE: 7.0800 ± 8.2758
-Time: 0.0004 ± 0.0002
+By default, FastRank collapses the smallest mode of a 3D tensor. For higher-order tensors, it repeatedly collapses the smallest mode until a matrix remains. Pass a floating-point PyTorch tensor with at least three dimensions, and handle missing values before estimation.
 
+**Scope:** FastRank is a low-rank approximation method, not an exact CP-rank solver. Its detectable rank is capped by the smaller of the two preserved matrix dimensions; cancellation or dependent factors can also cause underestimation.
 
+## Reproducing the paper results
 
+### Environment and data
+
+The original experiments used **Python 3.9.18**. Install the pinned experimental dependencies in a separate environment:
+
+```bash
+python -m pip install -r requirements.txt
 ```
 
-For the results on tensors with known-rank (Section Known-rank Tensors):
+These are the original reproduction pins, rather than a requirement for using the core estimator on a current PyTorch installation.
 
-```cmd
-python run_fastrank_known_rank.py
+Download the [experimental data from Figshare](https://figshare.com/s/94467837aa36c16d88e0) and extract them so the following paths exist:
 
-amino ([5, 201, 61]) : FastRank = 3 (Time: 0.0023)
-dorrit ([27, 121, 24]) : FastRank = 5 (Time: 0.0003)
-sugar ([268, 571, 7]) : FastRank = 3 (Time: 0.0107)
-tongue ([13, 10, 5]) : FastRank = 4 (Time: 0.0001)
-
-
+```text
+fastrank_exp_data/
+├── synthetic_data/
+│   ├── no_noise_300.h5
+│   └── noise_300.h5
+└── known_rank_tensors/
+    ├── amino.npy
+    ├── dorrit.npy
+    ├── sugar.npy
+    └── tongue.npy
 ```
 
-For the results on the KG completion task (Section Knowledge Graph Completion Task):
+The archive contains 300 noiseless synthetic tensors, 300 noisy synthetic tensors, and four known-rank datasets. The original known-rank datasets are also available from [UCPH Chemometrics](https://ucphchemometrics.com/datasets/).
 
-```cmd
-python run_fastrank_codex_s.py
+### Experiments
 
+Run these commands from the repository root:
 
-Transformed data to a 3D tensor of shape [2034, 2034, 42]...
+| Experiment | Command | Reference |
+| --- | --- | --- |
+| Synthetic tensors without noise | `python run_fastrank_synthetic_no_noise.py` | Section 5.1.1 |
+| Synthetic tensors with noise | `python run_fastrank_synthetic_noise.py` | Section 5.1.2 |
+| Known-rank tensors | `python run_fastrank_known_rank.py` | Section 5.2 |
+| CoDeX-S rank estimation | `python run_fastrank_codex_s.py` | Section 5.3 |
+| Higher-order tensor demo | `python run_fastrank_higher_order.py` | Supplementary Section B |
 
-Codex-s predicted rank: 368 (Time: 0.3090 sec.)
+FRAPPE is excluded from the synthetic scripts' `models_to_run` lists by default to keep runtimes short. Add `"frappe"` to those lists to run the included baseline.
 
-```
+Expected FastRank results on the provided data:
 
+| Dataset | Rank estimate / error |
+| --- | --- |
+| Noiseless synthetic tensors | MAE: 0.0000 |
+| Noisy synthetic tensors | MAE: 7.0800 |
+| amino / dorrit / sugar / tongue | 3 / 5 / 3 / 4 |
+| CoDeX-S | 368 |
 
-```
+Runtimes depend on hardware and numerical libraries. The CoDeX-S script downloads training triples from [CoDeX](https://github.com/tsafavi/codex) and estimates rank; it does **not** train or evaluate the downstream knowledge graph completion model.
 
-For experimenting with higher-order (N > 3) tensors:
+## Repository guide
 
-```cmd
-python run_fastrank_higher_order.py
+- [`fastrank.py`](fastrank.py): core FastRank estimator; only PyTorch is needed to import it.
+- [`frappe.py`](frappe.py): included FRAPPE reimplementation.
+- [`utils.py`](utils.py): tensor generation, data loading, and knowledge graph helpers.
+- `run_fastrank_*.py`: experiment scripts and the higher-order demo.
+- [`requirements.txt`](requirements.txt): pinned dependencies for the experimental scripts.
 
+### Citation
 
-Fully Sparse Samples:: 100%|███████████████████████████████████████████████████████████████████████████| 2/2 [00:00<00:00, 38.36it/s]
-Dense Samples:: 100%|█████████████████████████████████████████████████████████████████████████████████| 3/3 [00:00<00:00, 145.15it/s]
-Mixed Samples:: 100%|██████████████████████████████████████████████████████████████████████████████████| 5/5 [00:00<00:00, 99.37it/s]
+If you use FastRank in your work, please cite:
 
-
-Generated 10 tensors of shape 4  Without noise! 
-
-
-FastRank: 0.00 ± 0.0     Time: 0.0084
-
+```bibtex
+@InProceedings{pmlr-v300-bougiatiotis26a,
+  title     = {FastRank: Fast Tensor Rank Approximation based on Spectral Energy},
+  author    = {Bougiatiotis, Konstantinos and Paliouras, Georgios},
+  booktitle = {Proceedings of The 29th International Conference on Artificial Intelligence and Statistics},
+  pages     = {1873--1881},
+  year      = {2026},
+  volume    = {300},
+  series    = {Proceedings of Machine Learning Research},
+  publisher = {PMLR},
+  url       = {https://proceedings.mlr.press/v300/bougiatiotis26a.html}
+}
 ```

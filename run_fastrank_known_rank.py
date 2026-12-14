@@ -6,7 +6,7 @@ import numpy as np
 
 # Path to folder with .npy files of the tensors
 path_to_data = (
-    "/home/kbougatiotis/GIT/FastRank_code/fastrank_exp_data/known_rank_tensors/"
+    os.path.join(os.path.dirname(__file__), "fastrank_exp_data", "known_rank_tensors")
 )
 
 # Names of the datasets to run for
